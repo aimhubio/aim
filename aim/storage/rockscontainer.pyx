@@ -21,6 +21,39 @@ logger = logging.getLogger(__name__)
 BLOB_SENTINEL = b''
 BLOB_DOMAIN = b'BLOBS\xfe'
 
+# Default upper bound on files kept open per RocksDB container.
+# RocksDB *pre-opens* every database file when `max_open_files` is set to -1,
+# and Aim opens a separate RocksDB instance per container (per run). The number
+# of open files therefore grows with the number of runs and eventually hits the
+# process file descriptor limit (`OSError: Too many open files`). A bounded value
+# makes RocksDB keep only the most recently used files open, closing and
+# reopening them on demand.
+DEFAULT_AIM_MAX_OPEN_FILES = 1024
+
+
+def get_max_open_files() -> int:
+    """Resolve the RocksDB `max_open_files` value used by containers.
+
+    The value can be overridden per-machine via the `AIM_MAX_OPEN_FILES`
+    environment variable. A positive integer or -1 (unlimited) is accepted;
+    any other value falls back to the default bound.
+
+    Returns:
+        The configured positive bound, or -1 when unlimited is requested.
+    """
+    raw = os.environ.get('AIM_MAX_OPEN_FILES', str(DEFAULT_AIM_MAX_OPEN_FILES))
+    try:
+        value = int(raw)
+    except ValueError:
+        logger.warning(f'Invalid AIM_MAX_OPEN_FILES={raw!r}, falling back to {DEFAULT_AIM_MAX_OPEN_FILES}.')
+        return DEFAULT_AIM_MAX_OPEN_FILES
+
+    if value == -1 or value > 0:
+        return value
+
+    logger.warning(f'Invalid AIM_MAX_OPEN_FILES={value}, falling back to {DEFAULT_AIM_MAX_OPEN_FILES}.')
+    return DEFAULT_AIM_MAX_OPEN_FILES
+
 
 class RocksAutoClean(AutoClean):
     PRIORITY = 60
@@ -77,7 +110,7 @@ class RocksContainer(Container):
             keep_log_file_num=10,
             skip_stats_update_on_db_open=True,
             skip_checking_sst_file_sizes_on_db_open=True,
-            max_open_files=-1,
+            max_open_files=get_max_open_files(),
             write_buffer_size=1024 * 1024,  # 1MB
             db_write_buffer_size=1024 * 1024,  # 1MB
             max_write_buffer_number=1,
