@@ -99,18 +99,40 @@ class BasicRunAutoClean(AutoClean['BasicRun']):
         if self.read_only:
             logger.debug(f'Run {self.hash} is read-only, skipping cleanup')
             return
-        for res in reversed(self.extra_resources):
-            logger.debug(f'Closing resource {res}')
-            res.close()
+        try:
+            for res in reversed(self.extra_resources):
+                logger.debug(f'Closing resource {res}')
+                try:
+                    res.close()
+                except Exception:
+                    logger.exception(f'Failed to close resource {res} for run {self.hash}')
 
-        self.empty_rpc_queue()
-        self.set_run_end_time()
-        if self._heartbeat is not None:
-            self._heartbeat.stop()
-        if self._checkins is not None:
-            self._checkins.close()
-        if self._lock:
-            self._lock.release()
+            try:
+                self.empty_rpc_queue()
+            except Exception:
+                logger.exception(f'Failed to flush RPC queue for run {self.hash}')
+
+            try:
+                self.set_run_end_time()
+            except Exception:
+                logger.exception(f'Failed to set end time for run {self.hash}')
+
+            if self._heartbeat is not None:
+                try:
+                    self._heartbeat.stop()
+                except Exception:
+                    logger.exception(f'Failed to stop heartbeat for run {self.hash}')
+        finally:
+            if self._checkins is not None:
+                try:
+                    self._checkins.close()
+                except Exception:
+                    logger.exception(f'Failed to close check-ins for run {self.hash}')
+            if self._lock:
+                try:
+                    self._lock.release()
+                except Exception:
+                    logger.exception(f'Failed to release lock for run {self.hash}')
 
 
 # TODO: [AT] generate automatically based on ModelMappedRun
