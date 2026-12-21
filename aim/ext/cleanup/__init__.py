@@ -81,10 +81,15 @@ class AutoClean(Generic[T]):
         finalizers = sorted(AutoClean._finalizers.items(), key=lambda x: x[1][0])
         logger.debug(f'Cleaning up...  Found {len(finalizers)} finalizers')
         logger.debug('Cleaning up...  Iterating over instances in order')
-        for key, (priority, finalizer) in reversed(finalizers):
-            logger.debug(f'Cleaning up...  with priority={priority} instance {key}')
-            finalizer()
-        AutoClean.stop_signal.set()
+        try:
+            for key, (priority, finalizer) in reversed(finalizers):
+                logger.debug(f'Cleaning up...  with priority={priority} instance {key}')
+                try:
+                    finalizer()
+                except Exception:
+                    logger.exception(f'Failed to finalize instance {key}')
+        finally:
+            AutoClean.stop_signal.set()
 
     @staticmethod
     def cleanup():
@@ -95,6 +100,7 @@ class AutoClean(Generic[T]):
         data consistency.
         """
         logger.debug('Cleaning up...  Blocking KeyboardInterrupts')
+        AutoClean.stop_signal.clear()
         example = RobustExec(stop_signal=AutoClean.stop_signal, target=AutoClean._cleanup)
         example.start()
         example.join()

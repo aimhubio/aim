@@ -634,8 +634,12 @@ class RunStatusReporter:
                     return
             else:
                 logger.debug(f'only {remaining} remaining... flushing one task')
-                self._touch_flag(timed_task.flag_name)
-                self.queue.task_done()
+                try:
+                    self._touch_flag(timed_task.flag_name)
+                except Exception:
+                    logger.exception(f'Failed to touch check-in flag `{timed_task.flag_name}`')
+                finally:
+                    self.queue.task_done()
                 # Let's immediately proceed to the next iteration to check if
                 # there are any new check-ins to flush.
                 remaining = IMMEDIATELY
